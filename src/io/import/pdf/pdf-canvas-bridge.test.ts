@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CMYKColor } from "../../../engine/color/cmyk-color.ts";
 import { RGBColor } from "../../../engine/color/rgb-color.ts";
@@ -12,7 +13,7 @@ import { getList, setList } from "../fonts/google-font-names.ts";
 import { PdfCanvasBridge } from "./pdf-canvas-bridge.ts";
 import type { PdfCanvasState } from "./pdfjs.ts";
 
-const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, "$1"));
+const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string) =>
   new Uint8Array(fs.readFileSync(path.join(here, "__fixtures__", name)));
 /** Open Sans "AB" with its own names (family Open Sans). */

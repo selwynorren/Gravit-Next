@@ -11,6 +11,7 @@ import {
   type SvgDomNode,
   type SvgParserOptions,
 } from "./svg-parser.ts";
+import { toNumberArray } from "./svg-values.ts";
 
 /** What GSVGImport.import accepts: SVG text, (gzipped) bytes, a Blob or a parsed document. */
 export type SvgImportSource =
@@ -87,8 +88,7 @@ export const SVGImport = {
       }
       if (source instanceof Blob) {
         // The bytes first, so a gzipped file (.svgz) is unpacked; the old
-        // code read every Blob as text and failed on those (BUGS-FIXED.md
-        // "BUG-084 Placing or dropping a .svgz does nothing").
+        // code read every Blob as text and failed on those.
         // One read, like the old readAsText: a second one let a picture
         // dropped with the SVG land before it.
         const bytesReader = new FileReader();
@@ -112,6 +112,7 @@ export const SVGImport = {
         options,
       ) as SvgImportOptions & { baseWidth: number; baseHeight: number };
       const parser = new SvgParser(settings, fontManager);
+      parser.collectStyles(source.documentElement as unknown as SvgDomNode);
       const root = parser.CreateElement(source.documentElement as unknown as SvgDomNode);
       root.root = true;
       parser.ViewPort.Clear();
@@ -119,11 +120,12 @@ export const SVGImport = {
       let width: number | undefined;
       let height: number | undefined;
       if (!settings.forceBaseSize && root.attributes.viewBox) {
-        const viewBox = (root.attributes.viewBox.value as string).split(" ");
+        const viewBox = toNumberArray(root.attributes.viewBox.value as string);
         if (4 === viewBox.length) {
-          width = parseFloat(viewBox[2] as string) - parseFloat(viewBox[0] as string);
-          height = parseFloat(viewBox[3] as string) - parseFloat(viewBox[1] as string);
-          // (The old check `NaN !== width` is always true.)
+          // The viewBox is "min-x min-y width height"; the old code took the
+          // origin off the size.
+          width = viewBox[2] as number;
+          height = viewBox[3] as number;
           if (width >= 0 && height >= 0) parser.ViewPort.SetCurrent(width, height);
         }
       }
@@ -148,12 +150,26 @@ export const SVGImport = {
         parser.ViewPort.SetCurrent(pixelWidth, pixelHeight);
         width = pixelWidth;
         height = pixelHeight;
+      } else if (!settings.forceBaseSize && width && height) {
+        // With one of the two, the other follows from the viewBox.
+        const scale = root.style("width").hasValue()
+          ? root.style("width").toPixels("x") / width
+          : root.style("height").hasValue()
+            ? root.style("height").toPixels("y") / height
+            : 1;
+        if (scale > 0 && 1 !== scale) {
+          width *= scale;
+          height *= scale;
+          parser.ViewPort.Clear();
+          parser.ViewPort.SetCurrent(width, height);
+        }
       }
       // A root whose node is null throws on getFirstChild, as before.
       let node = root.toScene([], settings.target) as ImportNode | null;
       if (!(node as ImportNode).getFirstChild()) node = null;
       if (!settings.target && node && !(node instanceof Page)) {
-        if (node.getFirstChild() === node.getLastChild()) {
+        // A faded root stays a group: its opacity isn't its child's.
+        if (node.getFirstChild() === node.getLastChild() && 1 === node.getProperty("_stop")) {
           const only = node.getFirstChild() as ImportNode;
           node.removeChild(only);
           node = only;
